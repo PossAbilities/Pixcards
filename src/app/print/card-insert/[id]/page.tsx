@@ -105,7 +105,7 @@ export default async function CardInsertPage({
   const frontCover = dataUrl(panels.frontCover);
   const backCover = dataUrl(panels.backCover);
   const insideCover = dataUrl(panels.insideCover);
-  const cardRest = dataUrl(panels.cardRest);
+  const pocketFront = dataUrl(panels.pocketFront);
 
   return (
     <div style={{ fontFamily: "var(--font-inter)", color: "#191c1e" }}>
@@ -127,38 +127,27 @@ export default async function CardInsertPage({
           }}
         >
           <strong>How to print &amp; fold:</strong> use <em>Download A5 PDF</em>,
-          print it <strong>double-sided (flip on the short edge)</strong> on A5,
-          then <strong>fold it in half</strong>. The personalised greeting is on
-          the front; open it and pop the card onto the inside panel. No cutting.
+          print it <strong>double-sided (flip on the long edge)</strong> on A5.
+          Then <strong>fold the bottom panel up</strong> to make the pocket,{" "}
+          <strong>slide the card into the slot</strong>, and{" "}
+          <strong>fold the cover down</strong>. No cutting — the card is held in
+          the pocket.
         </div>
 
         <h2 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 12px" }}>
-          Outside — folded shut
+          The panels
         </h2>
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
             gap: 20,
-            marginBottom: 40,
           }}
         >
           <Panel src={frontCover} label="Front — personalised greeting" />
+          <Panel src={insideCover} label="Inside of cover — welcome &amp; QR" />
           <Panel src={backCover} label="Back" />
-        </div>
-
-        <h2 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 12px" }}>
-          Inside — when you open it
-        </h2>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: 20,
-          }}
-        >
-          <Panel src={insideCover} label="Welcome &amp; QR" />
-          <Panel src={cardRest} label="Card sits here" />
+          <Panel src={pocketFront} label="Pocket flap — folds up into a slot" />
         </div>
       </div>
     </div>

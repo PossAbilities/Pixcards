@@ -136,11 +136,14 @@ async function place(
   return top + block.height;
 }
 
-/* Half-fold insert: A5 folded once into two A6 panels (148 × 105 mm). One
- * double-sided print; fold in half; the card rests on the inside panel (it fits
- * easily) and is held when the card is folded shut. No cutting. */
+/* Tri-fold POCKET insert (A5 portrait, duplex, no cutting). Panels top→bottom:
+ * COVER (folds down) · BASE · POCKET (folds up to form a deep slot). The card
+ * slides into the pocket — held on three sides — then the cover folds over. */
 const PANEL_W = HALF_W; // 148 mm
-const PANEL_H = HALF_H; // 105 mm
+const PANEL_H = HALF_H; // 105 mm (half-fold default for a couple of renderers)
+const COVER_H = Math.round(83 * MM);
+const BASE_H = Math.round(83 * MM);
+const POCKET_H = Math.round(44 * MM); // 83 + 83 + 44 = 210; holds ~44mm of the 54mm card
 
 /** Brand-gradient base for a panel of height `ph`. */
 async function gradientPanel(theme: InsertTheme, ph: number, strip: number): Promise<Buffer> {
@@ -191,21 +194,30 @@ async function renderBackCover(theme: InsertTheme, ph = PANEL_H): Promise<Buffer
   return sharp(base).composite(layers).png().toBuffer();
 }
 
-/** CARD REST (inside) — a clean panel with a faint card-sized frame where the
- *  card sits. It's held when the insert is folded shut. No cutting. */
-async function renderCardRest(theme: InsertTheme, ph = PANEL_H): Promise<Buffer> {
-  const cardW = Math.round(85.6 * MM);
-  const cardH = Math.round(54 * MM);
-  const L = Math.round((PANEL_W - cardW) / 2);
-  const T = Math.round((ph - cardH) / 2 + 5 * MM);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PANEL_W}" height="${ph}">
-<rect width="${PANEL_W}" height="${ph}" fill="#ffffff"/>
-<rect x="${L}" y="${T}" width="${cardW}" height="${cardH}" rx="${Math.round(3 * MM)}" fill="#f7f8f9" stroke="#dfe3e7" stroke-width="${Math.round(0.4 * MM)}"/>
-</svg>`;
-  const base = await sharp(Buffer.from(svg)).png().toBuffer();
+/** POCKET FRONT (inside) — the flap that folds up to form the card slot. Brand
+ *  gradient with an accent lip at the mouth; the card tucks behind it. */
+async function renderPocketFront(theme: InsertTheme, ph = POCKET_H): Promise<Buffer> {
+  const base = await gradientPanel(theme, ph, 0);
+  const layers: sharp.OverlayOptions[] = [];
+  const mouthH = Math.round(2 * MM);
+  const mouth = await sharp(Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${PANEL_W}" height="${mouthH}"><rect width="${PANEL_W}" height="${mouthH}" fill="${theme.accent}"/></svg>`,
+  )).png().toBuffer();
+  layers.push({ input: mouth, left: 0, top: 0 }); // mouth line at the top (slot opening)
+  const label = theme.wordmark
+    ? await renderTextPng({ markup: theme.wordmark, fontSize: 24, color: "#ffffff", font: "avenirblk", letterSpacing: 24 * -0.035 })
+    : await renderTextPng({ text: theme.brandName, fontSize: 22, color: "#ffffff", font: "montserrat", bold: true });
+  layers.push({ input: label.buf, left: Math.round((PANEL_W - label.width) / 2), top: Math.round(ph / 2 - label.height / 2 + 2 * MM) });
+  return sharp(base).composite(layers).png().toBuffer();
+}
+
+/** BASE INSIDE (behind the card) — the card's top edge shows above the pocket;
+ *  a small kicker sits above it. Mostly plain (the card covers it). */
+async function renderBaseInside(theme: InsertTheme, ph = BASE_H): Promise<Buffer> {
+  const base = await sharp({ create: { width: PANEL_W, height: ph, channels: 4, background: "#ffffff" } }).png().toBuffer();
   const kicker = await renderTextPng({ text: "YOUR CARD", fontSize: 19, color: theme.accent, font: "montserrat", bold: true, letterSpacing: 4 });
   return sharp(base)
-    .composite([{ input: kicker.buf, left: Math.round((PANEL_W - kicker.width) / 2), top: Math.round(T - 9 * MM) }])
+    .composite([{ input: kicker.buf, left: Math.round((PANEL_W - kicker.width) / 2), top: Math.round(10 * MM) }])
     .png()
     .toBuffer();
 }
@@ -280,7 +292,7 @@ async function renderInside(
   return sharp(base).composite(layers).png().toBuffer();
 }
 
-/** The four A6 panels for the half-fold insert (PNG buffers). */
+/** The panels for the tri-fold pocket insert (PNG buffers). */
 export async function renderInsertPanels(opts: {
   firstName: string;
   theme: InsertTheme;
@@ -290,24 +302,27 @@ export async function renderInsertPanels(opts: {
   frontCover: Buffer;
   backCover: Buffer;
   insideCover: Buffer;
-  cardRest: Buffer;
+  baseInside: Buffer;
+  pocketFront: Buffer;
 }> {
-  const [frontCover, backCover, insideCover, cardRest] = await Promise.all([
-    renderGreetingCover(opts.theme, opts.firstName),
-    renderBackCover(opts.theme),
-    renderInside(opts.theme, opts.firstName, opts.code, opts.tapUrl),
-    renderCardRest(opts.theme),
+  const [frontCover, backCover, insideCover, baseInside, pocketFront] = await Promise.all([
+    renderGreetingCover(opts.theme, opts.firstName, COVER_H),
+    renderBackCover(opts.theme, BASE_H),
+    renderInside(opts.theme, opts.firstName, opts.code, opts.tapUrl, COVER_H),
+    renderBaseInside(opts.theme, BASE_H),
+    renderPocketFront(opts.theme, POCKET_H),
   ]);
-  return { frontCover, backCover, insideCover, cardRest };
+  return { frontCover, backCover, insideCover, baseInside, pocketFront };
 }
 
 /**
- * Build the print-ready A5 half-fold PDF — TWO pages per card (duplex):
- *   Page 1 (OUTSIDE): greeting cover (bottom half), back cover (top half,
- *     rotated so it reads upright once folded).
- *   Page 2 (INSIDE):  welcome + QR (bottom half), card rest (top half,
- *     rotated). The card sits on the rest and is held when folded shut.
- * Print double-sided (flip on SHORT edge), fold in half, pop the card inside.
+ * Build the print-ready A5 tri-fold pocket PDF — TWO pages per card (duplex):
+ *   Page 1 (OUTSIDE): greeting cover (top), back cover (middle), pocket flap
+ *     (bottom). Cover + pocket are flipped so they read upright once folded.
+ *   Page 2 (INSIDE):  welcome + QR (top), base behind card (middle), blank
+ *     pocket interior (bottom).
+ * Print double-sided (flip on LONG edge). Fold the bottom pocket UP (that makes
+ * the slot), drop the card in, then fold the cover DOWN.
  */
 export async function renderInsertPdf(opts: {
   firstName: string;
@@ -317,7 +332,12 @@ export async function renderInsertPdf(opts: {
   const pdf = await PDFDocument.create();
   const pageW = 148 * PT_PER_MM;
   const pageH = 210 * PT_PER_MM;
-  const halfPt = 105 * PT_PER_MM;
+  const coverPt = 83 * PT_PER_MM;
+  const basePt = 83 * PT_PER_MM;
+  const pocketPt = 44 * PT_PER_MM;
+  const coverBottom = pageH - coverPt; // top panel
+  const baseBottom = pocketPt; // middle panel
+  const pocketBottom = 0; // bottom panel
 
   for (const card of opts.cards) {
     const panels = await renderInsertPanels({
@@ -326,24 +346,30 @@ export async function renderInsertPdf(opts: {
       code: card.code,
       tapUrl: card.tapUrl,
     });
-    const [fc, bc, ic, cr] = await Promise.all([
+    const [fc, bc, ic, bi, pf] = await Promise.all([
       pdf.embedPng(panels.frontCover),
       pdf.embedPng(panels.backCover),
       pdf.embedPng(panels.insideCover),
-      pdf.embedPng(panels.cardRest),
+      pdf.embedPng(panels.baseInside),
+      pdf.embedPng(panels.pocketFront),
     ]);
 
-    // Page 1 — OUTSIDE: greeting on the bottom half (upright), back cover on the
-    // top half rotated 180° so it reads upright once the sheet is folded.
-    const p1 = pdf.addPage([pageW, pageH]);
-    p1.drawImage(fc, { x: 0, y: 0, width: pageW, height: halfPt });
-    p1.drawImage(bc, { x: pageW, y: pageH, width: pageW, height: halfPt, rotate: degrees(180) });
+    const up = (page: ReturnType<typeof pdf.addPage>, img: typeof fc, bottom: number, h: number) =>
+      page.drawImage(img, { x: 0, y: bottom, width: pageW, height: h });
+    const flip = (page: ReturnType<typeof pdf.addPage>, img: typeof fc, bottom: number, h: number) =>
+      page.drawImage(img, { x: pageW, y: bottom + h, width: pageW, height: h, rotate: degrees(180) });
 
-    // Page 2 — INSIDE: welcome on the bottom half, card rest on the top half
-    // (rotated) — so both inside panels read upright when the card is opened.
+    // Page 1 — OUTSIDE. Cover folds down and pocket folds up → both flipped.
+    const p1 = pdf.addPage([pageW, pageH]);
+    flip(p1, fc, coverBottom, coverPt); // greeting cover (top)
+    up(p1, bc, baseBottom, basePt); // back cover (middle)
+    flip(p1, pf, pocketBottom, pocketPt); // pocket flap (bottom)
+
+    // Page 2 — INSIDE (long-edge duplex keeps top=top).
     const p2 = pdf.addPage([pageW, pageH]);
-    p2.drawImage(ic, { x: 0, y: 0, width: pageW, height: halfPt });
-    p2.drawImage(cr, { x: pageW, y: pageH, width: pageW, height: halfPt, rotate: degrees(180) });
+    up(p2, ic, coverBottom, coverPt); // welcome + QR (top)
+    up(p2, bi, baseBottom, basePt); // base behind card (middle)
+    // pocket interior (bottom) left blank
   }
 
   const bytes = await pdf.save();
