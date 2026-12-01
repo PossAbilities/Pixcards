@@ -11,9 +11,6 @@ import {
   insertThemeKeyFor,
   renderInsertPanels,
 } from "@/lib/card-insert";
-import { loadMyCard } from "@/lib/mycard";
-import { renderTemplateSidePng } from "@/lib/card-artwork";
-import { hasTemplate } from "@/lib/card-template";
 
 export const metadata: Metadata = {
   title: "Card insert",
@@ -99,23 +96,11 @@ export default async function CardInsertPage({
     );
   }
 
-  // Outside cover mirrors the owner's own card front (live render).
-  let cardCoverPng: Buffer | undefined;
-  try {
-    const my = await loadMyCard(order.userId);
-    if (my && hasTemplate(my.spec)) {
-      cardCoverPng = await renderTemplateSidePng(my.spec.front, my.merge, 1);
-    }
-  } catch {
-    /* fall back to the brand back-cover */
-  }
-
   const panels = await renderInsertPanels({
     firstName,
     theme,
     code: first.code,
     tapUrl: first.tapUrl,
-    cardCoverPng,
   });
 
   const frontCover = dataUrl(panels.frontCover);
@@ -144,8 +129,18 @@ export default async function CardInsertPage({
         >
           <strong>How to print:</strong> use <em>Download A5 PDF</em>, print it{" "}
           <strong>double-sided (flip on the short edge)</strong> on A5, then fold
-          in half. The card design is on the outside; open it for the welcome
-          note and the slot to hold the card.
+          in half. The personalised greeting is on the outside; open it for the
+          welcome note and the card slot.
+          <div style={{ marginTop: 10 }}>
+            <a
+              href={`/api/print/envelope/${order.id}`}
+              style={{ fontWeight: 700, color: "#3730a3", textDecoration: "underline" }}
+            >
+              Download matching envelope (A4 template)
+            </a>{" "}
+            — print on A4, cut the solid line, fold the dashed lines and glue the
+            flaps.
+          </div>
         </div>
 
         <h2 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 12px" }}>
@@ -159,7 +154,7 @@ export default async function CardInsertPage({
             marginBottom: 40,
           }}
         >
-          <Panel src={frontCover} label="Front cover (their card)" />
+          <Panel src={frontCover} label="Front cover (personalised greeting)" />
           <Panel src={backCover} label="Back cover" />
         </div>
 

@@ -27,8 +27,10 @@ export type InsertTheme = {
   brandName: string;
   footerUrl: string;
   stripStops?: Stop[]; // optional gradient strip along the cover bottom
-  /** Optional two-tone Pango wordmark (Avenir Black) for the back cover. */
+  /** Optional two-tone Pango wordmark (Avenir Black) for dark backgrounds. */
   wordmark?: string;
+  /** Optional two-tone wordmark for light backgrounds (e.g. the envelope). */
+  wordmarkLight?: string;
 };
 
 export const INSERT_THEMES: Record<string, InsertTheme> = {
@@ -70,6 +72,7 @@ export const INSERT_THEMES: Record<string, InsertTheme> = {
     brandName: "PossAbilities",
     footerUrl: "possabilities.org.uk",
     wordmark: `<span foreground="#4fd1c5">Poss</span><span foreground="#ffffff">Abilities</span>`,
+    wordmarkLight: `<span foreground="#e0007a">Poss</span><span foreground="#550068">Abilities</span>`,
     stripStops: [
       { off: 0, color: "#16a79f" },
       { off: 100, color: "#e0007a" },
@@ -133,38 +136,42 @@ async function place(
   return top + block.height;
 }
 
-/** OUTSIDE FRONT COVER — a full-bleed mirror of the person's own card front,
- *  scaled to cover the A6 panel (keeps the wordmark/top and bottom bar, trims
- *  the sides). Falls back to the brand back-cover if no card art is supplied. */
-async function renderMirrorCover(coverPng: Buffer | undefined, theme: InsertTheme): Promise<Buffer> {
-  if (!coverPng) return renderBackCover(theme);
-  // Present the whole card centred with a safe margin (never full-bleed-cropped,
-  // which pushed the wordmark into the edge/bleed zone). The card keeps its own
-  // proportions and sits on a clean panel with a subtle frame.
-  const margin = Math.round(12 * MM);
-  const maxW = HALF_W - margin * 2;
-  const maxH = HALF_H - margin * 2;
-  const meta = await sharp(coverPng).metadata();
-  const ar = (meta.width ?? 1013) / (meta.height ?? 638);
-  let w = maxW;
-  let h = Math.round(w / ar);
-  if (h > maxH) {
-    h = maxH;
-    w = Math.round(h * ar);
-  }
-  const card = await sharp(coverPng).resize(w, h).png().toBuffer();
-  const left = Math.round((HALF_W - w) / 2);
-  const top = Math.round((HALF_H - h) / 2);
-  const bg = await sharp({
-    create: { width: HALF_W, height: HALF_H, channels: 4, background: "#ffffff" },
-  }).png().toBuffer();
-  const frame = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${HALF_W}" height="${HALF_H}"><rect x="${left - 1}" y="${top - 1}" width="${w + 2}" height="${h + 2}" rx="${Math.round(2.5 * MM)}" fill="none" stroke="#dfe3e7" stroke-width="${Math.round(0.4 * MM)}"/></svg>`,
-  );
-  return sharp(bg)
-    .composite([{ input: card, left, top }, { input: frame, top: 0, left: 0 }])
-    .png()
-    .toBuffer();
+/** OUTSIDE FRONT COVER — a personalised greeting ("Hi <name>," + a line) on
+ *  the brand gradient, with the wordmark and URL. */
+async function renderGreetingCover(theme: InsertTheme, firstName: string): Promise<Buffer> {
+  const pad = Math.round(14 * MM);
+  const strip = theme.stripStops ? Math.round(4 * MM) : 0;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${HALF_W}" height="${HALF_H}">
+<defs>${gradientSvgDef("cov", theme.coverStops)}${theme.stripStops ? gradientSvgDef("strip", theme.stripStops, true) : ""}</defs>
+<rect width="${HALF_W}" height="${HALF_H}" fill="url(#cov)"/>
+<circle cx="${HALF_W - 38 * MM}" cy="${-28 * MM}" r="${66 * MM}" fill="#ffffff" opacity="0.08"/>
+<circle cx="${-16 * MM}" cy="${HALF_H + 20 * MM}" r="${52 * MM}" fill="#ffffff" opacity="0.07"/>
+${strip ? `<rect x="0" y="${HALF_H - strip}" width="${HALF_W}" height="${strip}" fill="url(#strip)"/>` : ""}
+</svg>`;
+  const base = await sharp(Buffer.from(svg)).png().toBuffer();
+  const layers: sharp.OverlayOptions[] = [];
+
+  // Wordmark, top-left.
+  const brand = theme.wordmark
+    ? await renderTextPng({ markup: theme.wordmark, fontSize: 34, color: "#ffffff", font: "avenirblk", letterSpacing: 34 * -0.035 })
+    : await renderTextPng({ text: theme.brandName, fontSize: 30, color: "#ffffff", font: "montserrat", bold: true, letterSpacing: 0.3 });
+  await place(layers, brand, pad, pad);
+
+  // Greeting block, vertically centred-ish.
+  const hi = await renderTextPng({ text: `Hi ${firstName},`, fontSize: 76, color: "#ffffff", font: "montserrat", bold: true });
+  const msg = await renderTextPng({ text: "Here’s your new digital business card — one tap shares all your details.", fontSize: 30, color: "#ffffff", width: HALF_W - pad * 2 });
+  let y = Math.round(HALF_H * 0.42) - hi.height;
+  y = await place(layers, hi, pad, y);
+  await place(layers, msg, pad, y + 5 * MM);
+
+  // Footer.
+  const foot = await renderTextPng({ text: "Tap it. Share it. Never run out again.", fontSize: 22, color: "#ffffff" });
+  const url = await renderTextPng({ text: theme.footerUrl, fontSize: 22, color: "#ffffff", bold: true });
+  const fy = HALF_H - strip - pad;
+  await place(layers, foot, pad, fy);
+  layers.push({ input: url.buf, left: HALF_W - pad - url.width, top: Math.round(fy) });
+
+  return sharp(base).composite(layers).png().toBuffer();
 }
 
 /** OUTSIDE BACK COVER — brand gradient, centred logo mark + name + URL. */
@@ -205,38 +212,28 @@ async function renderCardHolder(theme: InsertTheme): Promise<Buffer> {
   const cardW = Math.round(85.6 * MM);
   const cardH = Math.round(54 * MM);
   const L = Math.round((HALF_W - cardW) / 2);
-  const T = Math.round((HALF_H - cardH) / 2) + Math.round(7 * MM);
-  const slit = Math.round(16 * MM);
+  const T = Math.round((HALF_H - cardH) / 2);
+  const slit = Math.round(18 * MM);
+  const inset = Math.round(4 * MM); // pull the slit just inside the corner so the card reaches it
   const cut = theme.accent;
-  // A slit runs at 45° across each card corner; the paper triangle between the
-  // slit and the panel corner is the flap the card corner slides under.
+  // A slit runs at 45° across each card corner (set just inside it); the paper
+  // flap between the slit and the panel edge holds the card's corner.
   const slitLine = (x: number, y: number, dx: number, dy: number) => {
-    // perpendicular to the corner diagonal (dx,dy) → a 45° cut across the corner
+    const cxp = x - dx * inset;
+    const cyp = y - dy * inset;
     const px = dy, py = -dx;
     const hx = (px * slit) / 2, hy = (py * slit) / 2;
-    return `<line x1="${Math.round(x - hx)}" y1="${Math.round(y - hy)}" x2="${Math.round(x + hx)}" y2="${Math.round(y + hy)}" stroke="${cut}" stroke-width="${Math.round(0.7 * MM)}" stroke-linecap="round"/>`;
+    return `<line x1="${Math.round(cxp - hx)}" y1="${Math.round(cyp - hy)}" x2="${Math.round(cxp + hx)}" y2="${Math.round(cyp + hy)}" stroke="${cut}" stroke-width="${Math.round(0.7 * MM)}" stroke-linecap="round"/>`;
   };
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${HALF_W}" height="${HALF_H}">
 <rect width="${HALF_W}" height="${HALF_H}" fill="#ffffff"/>
-<rect x="${L}" y="${T}" width="${cardW}" height="${cardH}" rx="${Math.round(3 * MM)}" fill="#f5f6f7" stroke="#c9ced3" stroke-width="${Math.round(0.5 * MM)}" stroke-dasharray="${Math.round(2 * MM)} ${Math.round(1.6 * MM)}"/>
+<rect x="${L}" y="${T}" width="${cardW}" height="${cardH}" rx="${Math.round(3 * MM)}" fill="#f7f8f9" stroke="#d6dadf" stroke-width="${Math.round(0.4 * MM)}"/>
 ${slitLine(L, T, -1, -1)}
 ${slitLine(L + cardW, T, 1, -1)}
 ${slitLine(L, T + cardH, -1, 1)}
 ${slitLine(L + cardW, T + cardH, 1, 1)}
 </svg>`;
-  const base = await sharp(Buffer.from(svg)).png().toBuffer();
-  const layers: sharp.OverlayOptions[] = [];
-  const kicker = await renderTextPng({ text: "YOUR CARD", fontSize: 20, color: theme.accent, font: "montserrat", bold: true, letterSpacing: 3 });
-  const title = await renderTextPng({ text: "Pop it in here", fontSize: 40, color: INK, font: "montserrat", bold: true });
-  await place(layers, kicker, pad, pad);
-  await place(layers, title, pad, pad + kicker.height + 1 * MM);
-  // Hint inside the placeholder rectangle.
-  const hint = await renderTextPng({ text: "Card tucks under the four corners", fontSize: 20, color: FAINT, width: cardW - 10 * MM, align: "center" });
-  layers.push({ input: hint.buf, left: Math.round(L + (cardW - hint.width) / 2), top: Math.round(T + cardH / 2 - hint.height / 2) });
-  // Instruction under the placeholder.
-  const instr = await renderTextPng({ text: "Snip the four diagonal marks with a craft knife, then slot the card’s corners underneath.", fontSize: 20, color: MUTED, width: HALF_W - pad * 2, align: "center" });
-  layers.push({ input: instr.buf, left: Math.round((HALF_W - instr.width) / 2), top: Math.round(T + cardH + 6 * MM) });
-  return sharp(base).composite(layers).png().toBuffer();
+  return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
 /** INSIDE TEXT panel: greeting, activation steps, QR, footer. */
@@ -325,7 +322,7 @@ export async function renderInsertPanels(opts: {
   cardCoverPng?: Buffer;
 }): Promise<{ frontCover: Buffer; backCover: Buffer; insideText: Buffer; cardHolder: Buffer }> {
   const [frontCover, backCover, insideText, cardHolder] = await Promise.all([
-    renderMirrorCover(opts.cardCoverPng, opts.theme),
+    renderGreetingCover(opts.theme, opts.firstName),
     renderBackCover(opts.theme),
     renderInside(opts.theme, opts.firstName, opts.code, opts.tapUrl),
     renderCardHolder(opts.theme),
@@ -335,8 +332,8 @@ export async function renderInsertPanels(opts: {
 
 /**
  * Build the print-ready A5 PDF — TWO pages per card for double-sided printing:
- *   Page 1 (OUTSIDE): front cover (card mirror) on the bottom half, back cover
- *     on the top half (rotated) so both read upright when folded.
+ *   Page 1 (OUTSIDE): personalised greeting cover on the bottom half, back
+ *     cover on the top half (rotated) so both read upright when folded.
  *   Page 2 (INSIDE): welcome text on the bottom half, card holder on the top.
  * Print double-sided (flip on SHORT edge) and fold in half.
  */
@@ -377,6 +374,100 @@ export async function renderInsertPdf(opts: {
     p2.drawImage(ch, { x: pageW, y: pageH, width: pageW, height: halfPt, rotate: degrees(180) }); // card holder, top, flipped
   }
 
+  const bytes = await pdf.save();
+  return Buffer.from(bytes);
+}
+
+/**
+ * Build a print-ready A4 PDF of a foldable C6 envelope template that fits the
+ * folded A6 insert. Solid lines = cut, dashed lines = fold. The front (address
+ * face) carries the brand + recipient; flaps fold to the back and glue.
+ */
+export async function renderEnvelopePdf(opts: {
+  theme: InsertTheme;
+  name: string;
+}): Promise<Buffer> {
+  const theme = opts.theme;
+  const A4W = Math.round(210 * MM);
+  const A4H = Math.round(297 * MM);
+  // C6 body + flaps (mm).
+  const bodyW = 116;
+  const bodyH = 163;
+  const side = 34;
+  const bottom = 48;
+  const topFlap = 70;
+  const leftM = (210 - (bodyW + side * 2)) / 2;
+  const topM = (297 - (topFlap + bodyH + bottom)) / 2;
+  const bx = (leftM + side) * MM; // body left
+  const by = (topM + topFlap) * MM; // body top
+  const bw = bodyW * MM;
+  const bh = bodyH * MM;
+  const s = side * MM;
+  const bf = bottom * MM;
+  const tf = topFlap * MM;
+  const cut = "#c7ccd1";
+  const fold = "#d9dde1";
+  const cutW = Math.round(0.5 * MM);
+  const foldW = Math.round(0.4 * MM);
+  const dash = `stroke-dasharray="${Math.round(2.4 * MM)} ${Math.round(1.8 * MM)}"`;
+  // Flap tint.
+  const tint = theme.coverStops[0]?.color ?? "#3f2160";
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${A4W}" height="${A4H}">
+<rect width="${A4W}" height="${A4H}" fill="#ffffff"/>
+<defs><clipPath id="trim"><rect x="0" y="0" width="${A4W}" height="${A4H}"/></clipPath></defs>
+<g opacity="0.06">
+  <rect x="${bx - s}" y="${by}" width="${s}" height="${bh}" fill="${tint}"/>
+  <rect x="${bx + bw}" y="${by}" width="${s}" height="${bh}" fill="${tint}"/>
+  <rect x="${bx}" y="${by + bh}" width="${bw}" height="${bf}" fill="${tint}"/>
+  <polygon points="${bx},${by} ${bx + bw},${by} ${bx + bw / 2},${by - tf}" fill="${tint}"/>
+</g>
+<!-- CUT outline (solid) -->
+<path d="M ${bx} ${by}
+ L ${bx + bw / 2} ${by - tf}
+ L ${bx + bw} ${by}
+ L ${bx + bw + s} ${by}
+ L ${bx + bw + s} ${by + bh}
+ L ${bx + bw} ${by + bh + bf}
+ L ${bx} ${by + bh + bf}
+ L ${bx - s} ${by + bh}
+ L ${bx - s} ${by}
+ Z" fill="none" stroke="${cut}" stroke-width="${cutW}" stroke-linejoin="round"/>
+<!-- FOLD lines (dashed) around the body -->
+<line x1="${bx}" y1="${by}" x2="${bx + bw}" y2="${by}" stroke="${fold}" stroke-width="${foldW}" ${dash}/>
+<line x1="${bx}" y1="${by + bh}" x2="${bx + bw}" y2="${by + bh}" stroke="${fold}" stroke-width="${foldW}" ${dash}/>
+<line x1="${bx}" y1="${by}" x2="${bx}" y2="${by + bh}" stroke="${fold}" stroke-width="${foldW}" ${dash}/>
+<line x1="${bx + bw}" y1="${by}" x2="${bx + bw}" y2="${by + bh}" stroke="${fold}" stroke-width="${foldW}" ${dash}/>
+</svg>`;
+  const base = await sharp(Buffer.from(svg)).png().toBuffer();
+  const layers: sharp.OverlayOptions[] = [];
+
+  // Brand wordmark, top of the body (address face).
+  const brand = theme.wordmark
+    ? await renderTextPng({ markup: theme.wordmarkLight ?? theme.wordmark, fontSize: 40, color: theme.accent, font: "avenirblk", letterSpacing: 40 * -0.035 })
+    : await renderTextPng({ text: theme.brandName, fontSize: 34, color: theme.accent, font: "montserrat", bold: true, letterSpacing: 0.3 });
+  layers.push({ input: brand.buf, left: Math.round(bx + 12 * MM), top: Math.round(by + 14 * MM) });
+
+  // "To:" + recipient, centred on the body.
+  const toKicker = await renderTextPng({ text: "TO", fontSize: 18, color: FAINT, font: "montserrat", bold: true, letterSpacing: 4 });
+  layers.push({ input: toKicker.buf, left: Math.round(bx + 12 * MM), top: Math.round(by + bh / 2 - 6 * MM) });
+  const to = await renderTextPng({ text: opts.name, fontSize: 40, color: INK, font: "montserrat", bold: true });
+  layers.push({ input: to.buf, left: Math.round(bx + 12 * MM), top: Math.round(by + bh / 2 + 1 * MM) });
+  // Address guide lines.
+  for (let i = 0; i < 3; i++) {
+    const ly = Math.round(by + bh / 2 + 16 * MM + i * 11 * MM);
+    layers.push({ input: await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${bw - 24 * MM}" height="2"><rect width="${bw - 24 * MM}" height="2" fill="#eceef0"/></svg>`)).png().toBuffer(), left: Math.round(bx + 12 * MM), top: ly });
+  }
+  // Footer URL on the body.
+  const url = await renderTextPng({ text: theme.footerUrl, fontSize: 18, color: FAINT, bold: true });
+  layers.push({ input: url.buf, left: Math.round(bx + bw - 12 * MM - url.width), top: Math.round(by + bh - 12 * MM) });
+
+  const png = await sharp(base).composite(layers).png().toBuffer();
+
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([210 * PT_PER_MM, 297 * PT_PER_MM]);
+  const img = await pdf.embedPng(png);
+  page.drawImage(img, { x: 0, y: 0, width: 210 * PT_PER_MM, height: 297 * PT_PER_MM });
   const bytes = await pdf.save();
   return Buffer.from(bytes);
 }
