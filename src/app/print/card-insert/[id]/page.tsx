@@ -30,8 +30,7 @@ function Panel({ src, label }: { src: string; label: string }) {
         style={{
           display: "block",
           width: "100%",
-          aspectRatio: "148 / 105",
-          objectFit: "cover",
+          height: "auto",
           borderRadius: 10,
           border: "1px solid #e6e8ea",
           boxShadow: "0 6px 20px rgba(0,0,0,0.10)",
@@ -105,8 +104,8 @@ export default async function CardInsertPage({
 
   const frontCover = dataUrl(panels.frontCover);
   const backCover = dataUrl(panels.backCover);
-  const insideText = dataUrl(panels.insideText);
-  const cardHolder = dataUrl(panels.cardHolder);
+  const insideCover = dataUrl(panels.insideCover);
+  const pocketFront = dataUrl(panels.pocketFront);
 
   return (
     <div style={{ fontFamily: "var(--font-inter)", color: "#191c1e" }}>
@@ -127,10 +126,11 @@ export default async function CardInsertPage({
             marginBottom: 28,
           }}
         >
-          <strong>How to print:</strong> use <em>Download A5 PDF</em>, print it{" "}
-          <strong>double-sided (flip on the short edge)</strong> on A5, then fold
-          in half. The personalised greeting is on the outside; open it for the
-          welcome note and the card slot.
+          <strong>How to print &amp; fold:</strong> use <em>Download A5 PDF</em>,
+          print it <strong>double-sided (flip on the short edge)</strong> on A5.
+          Then <strong>fold the bottom panel up</strong> to make the pocket,{" "}
+          <strong>drop the card in</strong>, and <strong>fold the cover down</strong>.
+          No cutting — the card is held in the pocket.
           <div style={{ marginTop: 10 }}>
             <a
               href={`/api/print/envelope/${order.id}`}
@@ -144,32 +144,32 @@ export default async function CardInsertPage({
         </div>
 
         <h2 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 12px" }}>
-          Outside — what you see when it&apos;s folded shut
+          Outside panels
         </h2>
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
             gap: 20,
             marginBottom: 40,
           }}
         >
-          <Panel src={frontCover} label="Front cover (personalised greeting)" />
+          <Panel src={frontCover} label="Front cover — personalised greeting" />
           <Panel src={backCover} label="Back cover" />
+          <Panel src={pocketFront} label="Pocket flap (folds up)" />
         </div>
 
         <h2 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 12px" }}>
-          Inside — when you open the fold
+          Inside panels
         </h2>
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
             gap: 20,
           }}
         >
-          <Panel src={insideText} label="Welcome &amp; how to use it" />
-          <Panel src={cardHolder} label="Card holder (snip &amp; tuck the corners)" />
+          <Panel src={insideCover} label="Inside of cover — welcome &amp; QR" />
         </div>
       </div>
     </div>

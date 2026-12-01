@@ -136,138 +136,120 @@ async function place(
   return top + block.height;
 }
 
-/** OUTSIDE FRONT COVER — a personalised greeting ("Hi <name>," + a line) on
- *  the brand gradient, with the wordmark and URL. */
-async function renderGreetingCover(theme: InsertTheme, firstName: string): Promise<Buffer> {
-  const pad = Math.round(14 * MM);
-  const strip = theme.stripStops ? Math.round(4 * MM) : 0;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${HALF_W}" height="${HALF_H}">
+/* ---------------- Tri-fold pocket geometry (A5 portrait, duplex) ----------
+ * Panels top→bottom on the flat sheet: COVER (fold down), BASE, POCKET (fold
+ * up). Roll/C-fold so both outer panels close onto the BASE's inside face.
+ * Closed size = COVER_H. The card drops into the pocket (no cutting). */
+const PANEL_W = HALF_W; // 148 mm
+const COVER_H = Math.round(88 * MM);
+const BASE_H = Math.round(88 * MM);
+const POCKET_H = Math.round(34 * MM); // 88 + 88 + 34 = 210
+
+/** Brand-gradient base for a panel of height `ph`. */
+async function gradientPanel(theme: InsertTheme, ph: number, strip: number): Promise<Buffer> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PANEL_W}" height="${ph}">
 <defs>${gradientSvgDef("cov", theme.coverStops)}${theme.stripStops ? gradientSvgDef("strip", theme.stripStops, true) : ""}</defs>
-<rect width="${HALF_W}" height="${HALF_H}" fill="url(#cov)"/>
-<circle cx="${HALF_W - 38 * MM}" cy="${-28 * MM}" r="${66 * MM}" fill="#ffffff" opacity="0.08"/>
-<circle cx="${-16 * MM}" cy="${HALF_H + 20 * MM}" r="${52 * MM}" fill="#ffffff" opacity="0.07"/>
-${strip ? `<rect x="0" y="${HALF_H - strip}" width="${HALF_W}" height="${strip}" fill="url(#strip)"/>` : ""}
-</svg>`;
-  const base = await sharp(Buffer.from(svg)).png().toBuffer();
-  const layers: sharp.OverlayOptions[] = [];
-
-  // Wordmark, top-left.
-  const brand = theme.wordmark
-    ? await renderTextPng({ markup: theme.wordmark, fontSize: 34, color: "#ffffff", font: "avenirblk", letterSpacing: 34 * -0.035 })
-    : await renderTextPng({ text: theme.brandName, fontSize: 30, color: "#ffffff", font: "montserrat", bold: true, letterSpacing: 0.3 });
-  await place(layers, brand, pad, pad);
-
-  // Greeting block, vertically centred-ish.
-  const hi = await renderTextPng({ text: `Hi ${firstName},`, fontSize: 76, color: "#ffffff", font: "montserrat", bold: true });
-  const msg = await renderTextPng({ text: "Here’s your new digital business card — one tap shares all your details.", fontSize: 30, color: "#ffffff", width: HALF_W - pad * 2 });
-  let y = Math.round(HALF_H * 0.42) - hi.height;
-  y = await place(layers, hi, pad, y);
-  await place(layers, msg, pad, y + 5 * MM);
-
-  // Footer.
-  const foot = await renderTextPng({ text: "Tap it. Share it. Never run out again.", fontSize: 22, color: "#ffffff" });
-  const url = await renderTextPng({ text: theme.footerUrl, fontSize: 22, color: "#ffffff", bold: true });
-  const fy = HALF_H - strip - pad;
-  await place(layers, foot, pad, fy);
-  layers.push({ input: url.buf, left: HALF_W - pad - url.width, top: Math.round(fy) });
-
-  return sharp(base).composite(layers).png().toBuffer();
-}
-
-/** OUTSIDE BACK COVER — brand gradient, centred logo mark + name + URL. */
-async function renderBackCover(theme: InsertTheme): Promise<Buffer> {
-  const strip = theme.stripStops ? Math.round(4 * MM) : 0;
-  const cx = HALF_W / 2;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${HALF_W}" height="${HALF_H}">
-<defs>${gradientSvgDef("cov", theme.coverStops)}${theme.stripStops ? gradientSvgDef("strip", theme.stripStops, true) : ""}</defs>
-<rect width="${HALF_W}" height="${HALF_H}" fill="url(#cov)"/>
-<circle cx="${HALF_W - 40 * MM}" cy="${-26 * MM}" r="${64 * MM}" fill="#ffffff" opacity="0.08"/>
-<circle cx="${-18 * MM}" cy="${HALF_H + 22 * MM}" r="${54 * MM}" fill="#ffffff" opacity="0.07"/>
-${strip ? `<rect x="0" y="${HALF_H - strip}" width="${HALF_W}" height="${strip}" fill="url(#strip)"/>` : ""}
-</svg>`;
-  const base = await sharp(Buffer.from(svg)).png().toBuffer();
-  const layers: sharp.OverlayOptions[] = [];
-  // Brand wordmark, centred. PossAbilities uses its two-tone Avenir Black
-  // logo; other brands use their name in the display face.
-  const brand =
-    theme.wordmark
-      ? await renderTextPng({
-          markup: theme.wordmark,
-          fontSize: 60,
-          color: "#ffffff",
-          font: "avenirblk",
-          letterSpacing: 60 * -0.035,
-        })
-      : await renderTextPng({ text: theme.brandName, fontSize: 48, color: "#ffffff", font: "montserrat", bold: true, letterSpacing: 0.3 });
-  layers.push({ input: brand.buf, left: Math.round(cx - brand.width / 2), top: Math.round(HALF_H / 2 - brand.height / 2 - 4 * MM) });
-  const url = await renderTextPng({ text: theme.footerUrl, fontSize: 26, color: "#ffffff", bold: true });
-  layers.push({ input: url.buf, left: Math.round(cx - url.width / 2), top: Math.round(HALF_H - strip - 16 * MM) });
-  return sharp(base).composite(layers).png().toBuffer();
-}
-
-/** INSIDE CARD-HOLDER panel — a CR80-sized placeholder with four diagonal
- *  corner slits; cut the slits and tuck the real card's corners under. */
-async function renderCardHolder(theme: InsertTheme): Promise<Buffer> {
-  const pad = Math.round(12 * MM);
-  const cardW = Math.round(85.6 * MM);
-  const cardH = Math.round(54 * MM);
-  const L = Math.round((HALF_W - cardW) / 2);
-  const T = Math.round((HALF_H - cardH) / 2);
-  const slit = Math.round(18 * MM);
-  const inset = Math.round(4 * MM); // pull the slit just inside the corner so the card reaches it
-  const cut = theme.accent;
-  // A slit runs at 45° across each card corner (set just inside it); the paper
-  // flap between the slit and the panel edge holds the card's corner.
-  const slitLine = (x: number, y: number, dx: number, dy: number) => {
-    const cxp = x - dx * inset;
-    const cyp = y - dy * inset;
-    const px = dy, py = -dx;
-    const hx = (px * slit) / 2, hy = (py * slit) / 2;
-    return `<line x1="${Math.round(cxp - hx)}" y1="${Math.round(cyp - hy)}" x2="${Math.round(cxp + hx)}" y2="${Math.round(cyp + hy)}" stroke="${cut}" stroke-width="${Math.round(0.7 * MM)}" stroke-linecap="round"/>`;
-  };
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${HALF_W}" height="${HALF_H}">
-<rect width="${HALF_W}" height="${HALF_H}" fill="#ffffff"/>
-<rect x="${L}" y="${T}" width="${cardW}" height="${cardH}" rx="${Math.round(3 * MM)}" fill="#f7f8f9" stroke="#d6dadf" stroke-width="${Math.round(0.4 * MM)}"/>
-${slitLine(L, T, -1, -1)}
-${slitLine(L + cardW, T, 1, -1)}
-${slitLine(L, T + cardH, -1, 1)}
-${slitLine(L + cardW, T + cardH, 1, 1)}
+<rect width="${PANEL_W}" height="${ph}" fill="url(#cov)"/>
+<circle cx="${PANEL_W - 38 * MM}" cy="${-24 * MM}" r="${62 * MM}" fill="#ffffff" opacity="0.08"/>
+<circle cx="${-16 * MM}" cy="${ph + 18 * MM}" r="${50 * MM}" fill="#ffffff" opacity="0.07"/>
+${strip ? `<rect x="0" y="${ph - strip}" width="${PANEL_W}" height="${strip}" fill="url(#strip)"/>` : ""}
 </svg>`;
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-/** INSIDE TEXT panel: greeting, activation steps, QR, footer. */
+/** FRONT COVER (outside) — personalised greeting on the brand gradient. */
+async function renderGreetingCover(theme: InsertTheme, firstName: string, ph = COVER_H): Promise<Buffer> {
+  const pad = Math.round(14 * MM);
+  const strip = theme.stripStops ? Math.round(4 * MM) : 0;
+  const base = await gradientPanel(theme, ph, strip);
+  const layers: sharp.OverlayOptions[] = [];
+  const brand = theme.wordmark
+    ? await renderTextPng({ markup: theme.wordmark, fontSize: 32, color: "#ffffff", font: "avenirblk", letterSpacing: 32 * -0.035 })
+    : await renderTextPng({ text: theme.brandName, fontSize: 28, color: "#ffffff", font: "montserrat", bold: true, letterSpacing: 0.3 });
+  await place(layers, brand, pad, pad);
+
+  const hi = await renderTextPng({ text: `Hi ${firstName},`, fontSize: 70, color: "#ffffff", font: "montserrat", bold: true });
+  const msg = await renderTextPng({ text: "Here’s your new digital business card — one tap shares all your details.", fontSize: 28, color: "#ffffff", width: PANEL_W - pad * 2 });
+  let y = Math.round(ph * 0.4) - hi.height;
+  y = await place(layers, hi, pad, y);
+  await place(layers, msg, pad, y + 5 * MM);
+
+  const url = await renderTextPng({ text: theme.footerUrl, fontSize: 22, color: "#ffffff", bold: true });
+  layers.push({ input: url.buf, left: pad, top: Math.round(ph - strip - pad) });
+  return sharp(base).composite(layers).png().toBuffer();
+}
+
+/** BACK COVER (outside) — brand gradient, centred wordmark + URL. */
+async function renderBackCover(theme: InsertTheme, ph = BASE_H): Promise<Buffer> {
+  const strip = theme.stripStops ? Math.round(4 * MM) : 0;
+  const cx = PANEL_W / 2;
+  const base = await gradientPanel(theme, ph, strip);
+  const layers: sharp.OverlayOptions[] = [];
+  const brand = theme.wordmark
+    ? await renderTextPng({ markup: theme.wordmark, fontSize: 54, color: "#ffffff", font: "avenirblk", letterSpacing: 54 * -0.035 })
+    : await renderTextPng({ text: theme.brandName, fontSize: 44, color: "#ffffff", font: "montserrat", bold: true, letterSpacing: 0.3 });
+  layers.push({ input: brand.buf, left: Math.round(cx - brand.width / 2), top: Math.round(ph / 2 - brand.height / 2 - 4 * MM) });
+  const url = await renderTextPng({ text: theme.footerUrl, fontSize: 24, color: "#ffffff", bold: true });
+  layers.push({ input: url.buf, left: Math.round(cx - url.width / 2), top: Math.round(ph - strip - 14 * MM) });
+  return sharp(base).composite(layers).png().toBuffer();
+}
+
+/** POCKET FRONT (inside) — the flap that folds up over the card's lower edge.
+ *  Brand gradient with an accent lip at the top (the pocket mouth). */
+async function renderPocketFront(theme: InsertTheme, ph = POCKET_H): Promise<Buffer> {
+  const base = await gradientPanel(theme, ph, 0);
+  const layers: sharp.OverlayOptions[] = [];
+  // Thin accent line at the mouth of the pocket.
+  const mouth = await sharp(Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${PANEL_W}" height="${Math.round(1.6 * MM)}"><rect width="${PANEL_W}" height="${Math.round(1.6 * MM)}" fill="${theme.accent}"/></svg>`,
+  )).png().toBuffer();
+  layers.push({ input: mouth, left: 0, top: 0 });
+  const label = theme.wordmark
+    ? await renderTextPng({ markup: theme.wordmark, fontSize: 24, color: "#ffffff", font: "avenirblk", letterSpacing: 24 * -0.035 })
+    : await renderTextPng({ text: theme.brandName, fontSize: 22, color: "#ffffff", font: "montserrat", bold: true });
+  layers.push({ input: label.buf, left: Math.round((PANEL_W - label.width) / 2), top: Math.round(ph / 2 - label.height / 2 + 1 * MM) });
+  return sharp(base).composite(layers).png().toBuffer();
+}
+
+/** BASE INSIDE (behind the card) — mostly covered by the card; a small kicker
+ *  sits above where the card's top edge lands. */
+async function renderBaseInside(theme: InsertTheme, ph = BASE_H): Promise<Buffer> {
+  const base = await sharp({ create: { width: PANEL_W, height: ph, channels: 4, background: "#ffffff" } }).png().toBuffer();
+  const layers: sharp.OverlayOptions[] = [];
+  const kicker = await renderTextPng({ text: "YOUR CARD", fontSize: 20, color: theme.accent, font: "montserrat", bold: true, letterSpacing: 4 });
+  layers.push({ input: kicker.buf, left: Math.round((PANEL_W - kicker.width) / 2), top: Math.round(9 * MM) });
+  return sharp(base).composite(layers).png().toBuffer();
+}
+
+/** INSIDE OF COVER: greeting, activation steps, QR, footer. */
 async function renderInside(
   theme: InsertTheme,
   firstName: string,
   code: string,
   tapUrl: string,
+  ph = COVER_H,
 ): Promise<Buffer> {
-  const pad = Math.round(12 * MM);
+  const pad = Math.round(11 * MM);
   const g = pickGreeting(code + firstName);
-  const base = await sharp({
-    create: { width: HALF_W, height: HALF_H, channels: 4, background: "#ffffff" },
-  }).png().toBuffer();
+  const base = await sharp({ create: { width: PANEL_W, height: ph, channels: 4, background: "#ffffff" } }).png().toBuffer();
   const layers: sharp.OverlayOptions[] = [];
 
-  // Greeting
-  const kicker = await renderTextPng({ text: g.kicker, fontSize: 20, color: theme.accent, font: "montserrat", bold: true, letterSpacing: 3 });
-  const title = await renderTextPng({ text: g.title, fontSize: 58, color: INK, font: "montserrat", bold: true });
+  const kicker = await renderTextPng({ text: g.kicker, fontSize: 19, color: theme.accent, font: "montserrat", bold: true, letterSpacing: 3 });
+  const title = await renderTextPng({ text: g.title, fontSize: 48, color: INK, font: "montserrat", bold: true });
   const bodyMarkup = firstName !== "there"
     ? `<span foreground="${INK}" weight="bold">Hey ${escapePango(firstName)} — </span>${escapePango(g.body)}`
     : escapePango(g.body);
-  const body = await renderTextPng({ markup: bodyMarkup, fontSize: 27, color: MUTED, width: HALF_W - pad * 2 });
+  const body = await renderTextPng({ markup: bodyMarkup, fontSize: 25, color: MUTED, width: PANEL_W - pad * 2 });
 
   let y = pad;
   y = await place(layers, kicker, pad, y);
   y = await place(layers, title, pad, y + 2 * MM);
   y = await place(layers, body, pad, y + 3 * MM);
 
-  // "Up and running in seconds" + numbered steps (left column), QR (right)
   const stepsX = pad;
-  const stepsW = HALF_W - pad * 2 - 36 * MM; // leave room for the QR
-  let sy = y + 8 * MM;
-  const heading = await renderTextPng({ text: "Up and running in seconds", fontSize: 28, color: INK, font: "montserrat", bold: true });
+  const stepsW = PANEL_W - pad * 2 - 34 * MM;
+  let sy = y + 7 * MM;
+  const heading = await renderTextPng({ text: "Up and running in seconds", fontSize: 26, color: INK, font: "montserrat", bold: true });
   sy = await place(layers, heading, stepsX, sy);
   sy += 4 * MM;
 
@@ -278,100 +260,119 @@ async function renderInside(
   ];
   const badge = Math.round(6 * MM);
   for (let i = 0; i < steps.length; i++) {
-    const num = await renderTextPng({ text: String(i + 1), fontSize: 22, color: "#ffffff", font: "montserrat", bold: true });
+    const num = await renderTextPng({ text: String(i + 1), fontSize: 20, color: "#ffffff", font: "montserrat", bold: true });
     const circle = await sharp(Buffer.from(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${badge}" height="${badge}"><circle cx="${badge / 2}" cy="${badge / 2}" r="${badge / 2}" fill="${theme.accent}"/></svg>`,
     )).png().toBuffer();
     layers.push({ input: circle, left: stepsX, top: Math.round(sy) });
     layers.push({ input: num.buf, left: stepsX + Math.round((badge - num.width) / 2), top: Math.round(sy + (badge - num.height) / 2) });
-    const txt = await renderTextPng({ text: steps[i], fontSize: 22, color: MUTED, width: stepsW - badge - 3 * MM });
+    const txt = await renderTextPng({ text: steps[i], fontSize: 21, color: MUTED, width: stepsW - badge - 3 * MM });
     const h = await place(layers, txt, stepsX + badge + 3 * MM, sy);
     sy = Math.max(h, sy + badge) + 3 * MM;
   }
 
-  // QR (top-right of the content, above the footer)
-  const qrPx = Math.round(30 * MM);
+  const qrPx = Math.round(28 * MM);
   const qr = await QRCode.toBuffer(tapUrl, { width: qrPx, margin: 1, color: { dark: INK, light: "#ffffff" } });
-  const qrX = HALF_W - pad - qrPx;
-  const qrY = y + 10 * MM;
+  const qrX = PANEL_W - pad - qrPx;
+  const qrY = y + 8 * MM;
   const plate = await sharp(Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${qrPx + 4 * MM}" height="${qrPx + 4 * MM}"><rect width="${qrPx + 4 * MM}" height="${qrPx + 4 * MM}" rx="${2 * MM}" fill="#ffffff" stroke="#e6e8ea" stroke-width="${Math.round(0.4 * MM)}"/></svg>`,
   )).png().toBuffer();
   layers.push({ input: plate, left: Math.round(qrX - 2 * MM), top: Math.round(qrY - 2 * MM) });
   layers.push({ input: qr, left: qrX, top: Math.round(qrY) });
-  const pretty = await renderTextPng({ text: tapUrl.replace(/^https?:\/\//, ""), fontSize: 15, color: FAINT, width: qrPx, align: "center" });
-  layers.push({ input: pretty.buf, left: qrX, top: Math.round(qrY + qrPx + 2 * MM) });
 
-  // Footer
-  const fy = HALF_H - pad - 6 * MM;
-  layers.push({ input: await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${HALF_W - pad * 2}" height="2"><rect width="${HALF_W - pad * 2}" height="2" fill="#e6e8ea"/></svg>`)).png().toBuffer(), left: pad, top: Math.round(fy) });
-  const fl = await renderTextPng({ text: `Card ${code}`, fontSize: 18, color: FAINT });
-  const fr = await renderTextPng({ text: "Need help? hello@pixcards.co.uk", fontSize: 18, color: FAINT });
+  const fy = ph - pad - 5 * MM;
+  layers.push({ input: await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${PANEL_W - pad * 2}" height="2"><rect width="${PANEL_W - pad * 2}" height="2" fill="#e6e8ea"/></svg>`)).png().toBuffer(), left: pad, top: Math.round(fy) });
+  const fl = await renderTextPng({ text: `Card ${code}`, fontSize: 17, color: FAINT });
+  const fr = await renderTextPng({ text: theme.footerUrl, fontSize: 17, color: FAINT, bold: true });
   await place(layers, fl, pad, fy + 2.5 * MM);
-  layers.push({ input: fr.buf, left: HALF_W - pad - fr.width, top: Math.round(fy + 2.5 * MM) });
+  layers.push({ input: fr.buf, left: PANEL_W - pad - fr.width, top: Math.round(fy + 2.5 * MM) });
 
   return sharp(base).composite(layers).png().toBuffer();
 }
 
-/** The four rendered A6 panels for one card (PNG buffers). */
+/** The rendered panels for the tri-fold pocket insert (PNG buffers). */
 export async function renderInsertPanels(opts: {
   firstName: string;
   theme: InsertTheme;
   code: string;
   tapUrl: string;
-  cardCoverPng?: Buffer;
-}): Promise<{ frontCover: Buffer; backCover: Buffer; insideText: Buffer; cardHolder: Buffer }> {
-  const [frontCover, backCover, insideText, cardHolder] = await Promise.all([
-    renderGreetingCover(opts.theme, opts.firstName),
-    renderBackCover(opts.theme),
-    renderInside(opts.theme, opts.firstName, opts.code, opts.tapUrl),
-    renderCardHolder(opts.theme),
+}): Promise<{
+  frontCover: Buffer;
+  backCover: Buffer;
+  insideCover: Buffer;
+  baseInside: Buffer;
+  pocketFront: Buffer;
+}> {
+  const [frontCover, backCover, insideCover, baseInside, pocketFront] = await Promise.all([
+    renderGreetingCover(opts.theme, opts.firstName, COVER_H),
+    renderBackCover(opts.theme, BASE_H),
+    renderInside(opts.theme, opts.firstName, opts.code, opts.tapUrl, COVER_H),
+    renderBaseInside(opts.theme, BASE_H),
+    renderPocketFront(opts.theme, POCKET_H),
   ]);
-  return { frontCover, backCover, insideText, cardHolder };
+  return { frontCover, backCover, insideCover, baseInside, pocketFront };
 }
 
 /**
- * Build the print-ready A5 PDF — TWO pages per card for double-sided printing:
- *   Page 1 (OUTSIDE): personalised greeting cover on the bottom half, back
- *     cover on the top half (rotated) so both read upright when folded.
- *   Page 2 (INSIDE): welcome text on the bottom half, card holder on the top.
- * Print double-sided (flip on SHORT edge) and fold in half.
+ * Build the print-ready A5 tri-fold pocket PDF — TWO pages per card (duplex):
+ *   Page 1 (OUTSIDE): greeting cover (top panel), back cover (middle),
+ *     pocket-front (bottom).
+ *   Page 2 (INSIDE):  inside-of-cover welcome (top), base (middle),
+ *     blank pocket interior (bottom).
+ * Print double-sided (flip on LONG edge). Fold the bottom pocket panel UP,
+ * drop the card in, then fold the cover DOWN.
  */
 export async function renderInsertPdf(opts: {
   firstName: string;
   theme: InsertTheme;
   cards: { code: string; tapUrl: string }[];
-  cardCoverPng?: Buffer;
 }): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   const pageW = 148 * PT_PER_MM;
   const pageH = 210 * PT_PER_MM;
-  const halfPt = 105 * PT_PER_MM;
+  const coverPt = 88 * PT_PER_MM;
+  const basePt = 88 * PT_PER_MM;
+  const pocketPt = 34 * PT_PER_MM;
+  // Region bottoms in PDF space (origin bottom-left, y up).
+  const coverBottom = pageH - coverPt; // top panel
+  const baseBottom = pocketPt; // middle panel
+  const pocketBottom = 0; // bottom panel
 
   for (const card of opts.cards) {
-    const { frontCover, backCover, insideText, cardHolder } = await renderInsertPanels({
+    const panels = await renderInsertPanels({
       firstName: opts.firstName,
       theme: opts.theme,
       code: card.code,
       tapUrl: card.tapUrl,
-      cardCoverPng: opts.cardCoverPng,
     });
-    const [fc, bc, it, ch] = await Promise.all([
-      pdf.embedPng(frontCover),
-      pdf.embedPng(backCover),
-      pdf.embedPng(insideText),
-      pdf.embedPng(cardHolder),
+    const [fc, bc, ic, bi, pf] = await Promise.all([
+      pdf.embedPng(panels.frontCover),
+      pdf.embedPng(panels.backCover),
+      pdf.embedPng(panels.insideCover),
+      pdf.embedPng(panels.baseInside),
+      pdf.embedPng(panels.pocketFront),
     ]);
 
-    // Page 1 — OUTSIDE.
-    const p1 = pdf.addPage([pageW, pageH]);
-    p1.drawImage(fc, { x: 0, y: 0, width: pageW, height: halfPt }); // front cover, bottom, upright
-    p1.drawImage(bc, { x: pageW, y: pageH, width: pageW, height: halfPt, rotate: degrees(180) }); // back cover, top, flipped
+    // helpers: draw upright at a region, or rotated 180° to read upright after a fold
+    const up = (page: ReturnType<typeof pdf.addPage>, img: typeof fc, bottom: number, h: number) =>
+      page.drawImage(img, { x: 0, y: bottom, width: pageW, height: h });
+    const flip = (page: ReturnType<typeof pdf.addPage>, img: typeof fc, bottom: number, h: number) =>
+      page.drawImage(img, { x: pageW, y: bottom + h, width: pageW, height: h, rotate: degrees(180) });
 
-    // Page 2 — INSIDE.
+    // Page 1 — OUTSIDE. Cover folds DOWN and pocket folds UP, so both are
+    // printed flipped to read upright once folded; the back cover doesn't fold.
+    const p1 = pdf.addPage([pageW, pageH]);
+    flip(p1, fc, coverBottom, coverPt); // greeting cover (top) — folds down
+    up(p1, bc, baseBottom, basePt); // back cover (middle) — fixed
+    flip(p1, pf, pocketBottom, pocketPt); // pocket front (bottom) — folds up
+
+    // Page 2 — INSIDE (long-edge duplex keeps top=top). The cover's inside and
+    // the base both sit in their flat position when open, so both upright.
     const p2 = pdf.addPage([pageW, pageH]);
-    p2.drawImage(it, { x: 0, y: 0, width: pageW, height: halfPt }); // welcome text, bottom, upright
-    p2.drawImage(ch, { x: pageW, y: pageH, width: pageW, height: halfPt, rotate: degrees(180) }); // card holder, top, flipped
+    up(p2, ic, coverBottom, coverPt); // welcome (top)
+    up(p2, bi, baseBottom, basePt); // base behind card (middle)
+    // bottom pocket interior left blank
   }
 
   const bytes = await pdf.save();
