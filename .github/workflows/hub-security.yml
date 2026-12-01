@@ -1,0 +1,131 @@
+name: Hub weekly security
+
+# Added by Ryan's Cloud Central Hub. Runs every Monday, and on demand from the
+# Actions tab ("Run workflow").
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksum-verified)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          set -euo pipefail
+          base="https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION"
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/$tarball"
+          curl -sSfL "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt" -o checksums.txt
+          grep " $tarball\$" checksums.txt | sha256sum -c -
+          tar xzf "$tarball" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # --redact keeps secret values out of the log; a .gitleaks.toml in the repo is used as its allowlist.
+      - name: Scan the full history
+        run: gitleaks git . --redact --verbose --no-banner --exit-code 1
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Semgrep
+        run: pipx install semgrep==1.185.0
+      - name: Scan the whole repository
+        run: semgrep scan --error --metrics=off --config p/default
+
+  dependencies:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # Reads the lockfiles only; nothing is installed or run.
+      - name: Fail on high or critical advisories
+        run: |
+          accepted="$( [ -f .github/hub-audit-ignore.txt ] && grep -v '^#' .github/hub-audit-ignore.txt | tr -d ' \r' | sed '/^$/d' | sort -u || true )"
+          status=0
+          found=0
+          for lock in $(git ls-files 'package-lock.json' '*/package-lock.json' '*/*/package-lock.json'); do
+            dir="$(dirname "$lock")"
+            found=1
+            report="$(cd "$dir" && npm audit --package-lock-only --omit=dev --json 2>/dev/null)"
+            # An audit that couldn't run must never count as a pass.
+            if ! printf '%s' "$report" | jq -e '.auditReportVersion' >/dev/null 2>&1; then
+              echo "::error::$dir: npm audit did not produce a report"; status=1; continue
+            fi
+            hits="$(printf '%s' "$report" | jq -r '[.vulnerabilities // {} | .[] | .via[] | objects | select(.severity == "high" or .severity == "critical") | .url] | unique | .[]')"
+            new="$(comm -23 <(printf '%s\n' "$hits" | sed '/^$/d' | sort -u) <(printf '%s\n' "$accepted"))"
+            if [ -n "$new" ]; then echo "::error::$dir: high or critical advisories: $(echo $new)"; status=1; fi
+          done
+          [ "$found" = 1 ] || echo "::notice::No package-lock.json found."
+          exit $status
+
+  # Weekly: only what changed in the last 7 days (nothing changed = no scan, no
+  # cost). Run workflow (Actions tab): a full scan of the whole repository.
+  strix:
+    name: Strix security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: What changed this week
+        id: base
+        if: github.event_name == 'schedule'
+        run: |
+          base="$(git rev-list -1 --before='7 days ago' HEAD)"
+          if [ -n "$base" ] && [ -z "$(git diff --name-only "$base" HEAD)" ]; then
+            echo "Nothing changed in the last 7 days; skipping the scan."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      # Without the key Strix scans nothing, which must never count as a pass.
+      - name: Check Strix can run
+        if: steps.base.outputs.skip != 'true'
+        env:
+          LLM_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$LLM_API_KEY" ]; then
+            echo "::error::No ANTHROPIC_API_KEY secret. Press Set up Fix with Claude on this site in the hub."
+            exit 1
+          fi
+      - name: Install Strix
+        if: steps.base.outputs.skip != 'true'
+        run: pipx install strix-agent==1.7.0
+      # Strix exits non-zero when it finds a vulnerability, failing this check.
+      - name: Scan
+        if: steps.base.outputs.skip != 'true'
+        env:
+          STRIX_LLM: anthropic/claude-sonnet-5-5
+          LLM_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ -n "$BASE" ]; then
+            strix -n -t ./ --scan-mode quick --scope-mode diff --diff-base "$BASE" --max-budget 5
+          else
+            strix -n -t ./ --scan-mode quick --scope-mode full --max-budget 5
+          fi
