@@ -9,6 +9,9 @@ import { Icon } from "@/components/Icon";
 import type { CardData } from "@/components/DigitalCard";
 import { ProfileShowcase } from "@/components/dashboard/ProfileShowcase";
 import { ProfilePrompt } from "@/components/dashboard/ProfilePrompt";
+import { OrderCardPrompt } from "@/components/dashboard/OrderCardPrompt";
+import { isFreeCardDomain } from "@/lib/complimentary";
+import { isPro } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Your profile" };
 
@@ -92,8 +95,25 @@ export default async function ProfilePage({
     missing.push("your LinkedIn");
   if (!profile.phone?.trim()) missing.push("your phone number");
 
+  // Nudge people to order a physical card once they're set up. Staff on a
+  // free-card domain (e.g. PossAbilities) and paid members get the nudge until
+  // they've placed an order; plain free-plan members skip it (ordering is
+  // optional for them). Cancelled orders don't count as "ordered".
+  const onFreeCardDomain = isFreeCardDomain(user.email);
+  const shouldOrderCard = onFreeCardDomain || isPro(user);
+  let showOrderPrompt = false;
+  if (shouldOrderCard) {
+    const orderCount = await prisma.order.count({
+      where: { userId: user.id, status: { not: "CANCELLED" } },
+    });
+    showOrderPrompt = orderCount === 0;
+  }
+
   return (
     <div>
+      {showOrderPrompt && (
+        <OrderCardPrompt free={onFreeCardDomain} orderHref="/dashboard/order" />
+      )}
       <ProfilePrompt missing={missing} editHref="/dashboard/edit" />
       {adminDenied && (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

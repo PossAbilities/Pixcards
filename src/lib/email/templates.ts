@@ -210,6 +210,7 @@ export function accountInviteEmail(args: {
       <li>Add your photo and a short bio.</li>
       <li>Check your job title, phone number and email.</li>
       <li>Add your website and social links.</li>
+      <li>Order your physical tap card so people can tap it to get your details.</li>
     </ul>
     ${emailButton(args.setupUrl, "Set up my card")}
     ${emailParagraph("This link works once and expires in 7 days. If it runs out, use \"Forgot password\" on the log-in page with this email address.")}
