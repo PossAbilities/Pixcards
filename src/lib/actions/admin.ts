@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { ORDER_STATUSES } from "@/lib/constants";
+import { ORDER_STATUSES, material } from "@/lib/constants";
 import { generateCardCode } from "@/lib/cards";
 import { sendOrderShipped } from "@/lib/email/dispatch";
 import { recordEvent } from "@/lib/events";
@@ -99,6 +99,83 @@ export async function deleteOrder(orderId: string): Promise<AdminResult> {
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not delete the order." };
+  }
+}
+
+const orderEditSchema = z.object({
+  cardName: z.string().trim().max(60, "Name on card can be up to 60 characters.").optional().default(""),
+  material: z.string().trim().min(1).max(40),
+  quantity: z.coerce.number().int().min(1, "Quantity must be at least 1.").max(500, "Quantity can be up to 500."),
+  shipName: z.string().trim().max(120).optional().default(""),
+  shipAddress: z.string().trim().max(300).optional().default(""),
+  shipCity: z.string().trim().max(120).optional().default(""),
+  shipPostal: z.string().trim().max(20).optional().default(""),
+  shipCountry: z.string().trim().max(60).optional().default(""),
+});
+
+export type AdminOrderEditInput = {
+  cardName?: string;
+  material: string;
+  quantity: number | string;
+  shipName?: string;
+  shipAddress?: string;
+  shipCity?: string;
+  shipPostal?: string;
+  shipCountry?: string;
+};
+
+/**
+ * Edit an order's details: name printed on the card, material, quantity and
+ * shipping address. The total is recomputed from the material's unit price ×
+ * quantity, except for free (£0) staff orders, which stay free.
+ */
+export async function adminUpdateOrder(
+  orderId: string,
+  input: AdminOrderEditInput,
+): Promise<AdminResult> {
+  try {
+    await requireAdminUser();
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { priceCents: true },
+    });
+    if (!order) return { ok: false, error: "Order not found." };
+
+    const parsed = orderEditSchema.safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the details and try again." };
+    }
+    const d = parsed.data;
+    const unit = material(d.material).priceCents;
+    // Keep free staff orders free; otherwise recost from the unit price.
+    const priceCents = order.priceCents === 0 ? 0 : unit * d.quantity;
+
+    await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        cardName: d.cardName,
+        material: d.material,
+        quantity: d.quantity,
+        priceCents,
+        shipName: d.shipName,
+        shipAddress: d.shipAddress,
+        shipCity: d.shipCity,
+        shipPostal: d.shipPostal,
+        shipCountry: d.shipCountry,
+      },
+    });
+
+    await recordEvent({
+      type: "ORDER_STATUS",
+      title: `Order ${orderId.slice(-8).toUpperCase()} details edited`,
+      meta: { orderId },
+    });
+    revalidatePath(`/admin/orders/${orderId}`);
+    revalidatePath("/admin/orders");
+    revalidatePath("/dashboard/orders");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Could not update the order." };
   }
 }
 

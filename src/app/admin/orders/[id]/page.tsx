@@ -11,6 +11,8 @@ import { formatDate } from "@/lib/utils";
 import { OrderStatusForm } from "@/components/admin/OrderStatusForm";
 import { OrderNfcPanel } from "@/components/admin/OrderNfcPanel";
 import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
+import { OrderEditForm } from "@/components/admin/OrderEditForm";
+import { adminUpdateOrder } from "@/lib/actions/admin";
 
 export const metadata: Metadata = { title: "Order · Admin" };
 
@@ -392,6 +394,24 @@ export default async function AdminOrderDetailPage({
           orderId={order.id}
           quantity={order.quantity}
           cards={fulfilCards}
+        />
+      </Card>
+
+      {/* Edit order details */}
+      <Card className="p-6">
+        <SectionHeading icon="tune" title="Edit order details" />
+        <OrderEditForm
+          action={adminUpdateOrder.bind(null, order.id)}
+          initial={{
+            cardName: order.cardName,
+            material: order.material,
+            quantity: order.quantity,
+            shipName: order.shipName,
+            shipAddress: order.shipAddress,
+            shipCity: order.shipCity,
+            shipPostal: order.shipPostal,
+            shipCountry: order.shipCountry,
+          }}
         />
       </Card>
 

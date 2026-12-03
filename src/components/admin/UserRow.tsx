@@ -251,7 +251,9 @@ export function UserRow({
           </span>
           <div className="min-w-0">
             <p className="text-sm font-semibold text-ink truncate">
-              {user.name}
+              <Link href={`/admin/users/${user.id}`} className="hover:underline">
+                {user.name}
+              </Link>
               {invitePending && (
                 <span
                   className="ml-1.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[10px] font-semibold text-amber-800"
@@ -338,6 +340,14 @@ export function UserRow({
                 maxHeight: menuPos?.maxHeight,
               }}
             >
+              <Link
+                href={`/admin/users/${user.id}`}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-ink hover:bg-surface-low transition-colors"
+              >
+                <Icon name="manage_accounts" className="text-[18px] text-primary" />
+                Open full details
+              </Link>
+              <div className="my-1 h-px bg-black/5" />
               <button
                 type="button"
                 onClick={sendInvite}
