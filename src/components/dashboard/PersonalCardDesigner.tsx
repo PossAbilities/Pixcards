@@ -273,7 +273,16 @@ export function PersonalCardDesigner({
   function renderEl(el: TemplateElement) {
     // With the print-accurate preview underneath, the boxes are just grab
     // handles — the server render already draws every element's real content.
-    if (previewUrl) return <div className="h-full w-full" />;
+    // Show a faint type label (clear on hover/selection) so each editable
+    // element is easy to find and grab over the baked preview.
+    if (previewUrl)
+      return (
+        <div className="pointer-events-none flex h-full w-full items-start justify-start p-0.5">
+          <span className="rounded bg-primary px-1 py-px text-[9px] font-bold uppercase leading-none tracking-wide text-white opacity-0 transition-opacity group-hover:opacity-100">
+            {el.kind}
+          </span>
+        </div>
+      );
     if (el.kind === "text") {
       const pa = isPaSide(side);
       const face = pa ? paFaceFor(el) : null;
@@ -357,7 +366,7 @@ export function PersonalCardDesigner({
                 src={previewUrl}
                 alt=""
                 draggable={false}
-                className="pointer-events-none absolute inset-0 h-full w-full select-none"
+                className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none"
               />
             )}
             {side.elements.map((el) => (
@@ -386,11 +395,11 @@ export function PersonalCardDesigner({
                     updateEl(el.id, { x: b.x / ED_W, y: b.y / ED_H, w: b.w / ED_W, h: b.h / ED_H }),
                 })}
                 className={cn(
-                  "flex items-center",
+                  "group z-10 flex items-center",
                   selectedId === el.id
-                    ? "ring-2 ring-primary"
+                    ? "bg-primary/10 ring-2 ring-primary"
                     : previewUrl
-                      ? "ring-1 ring-primary/25 hover:ring-primary/50"
+                      ? "cursor-move ring-1 ring-primary/40 hover:bg-primary/10 hover:ring-2 hover:ring-primary"
                       : "hover:ring-1 hover:ring-primary/40",
                 )}
               >
@@ -399,8 +408,9 @@ export function PersonalCardDesigner({
             ))}
           </div>
           <p className="mt-2 text-xs text-faint">
-            Drag and resize the outlined boxes. The preview is the exact print
-            artwork{previewing ? " · updating…" : ""}.
+            Click an outlined box to select it (then edit it on the right), or
+            drag/resize it. The preview is the exact print artwork
+            {previewing ? " · updating…" : ""}.
           </p>
         </div>
 
