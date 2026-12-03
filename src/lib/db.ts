@@ -10,4 +10,6 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+// Keep one client (and connection pool) per process in production too, so
+// separately bundled routes don't each open their own pool.
+globalForPrisma.prisma = prisma;

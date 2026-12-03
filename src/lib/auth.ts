@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
@@ -51,8 +52,13 @@ export async function destroySession(): Promise<void> {
   store.delete(COOKIE_NAME);
 }
 
-/** Returns the full session user (with role/plan), or null. */
-export async function getSessionUser(): Promise<SessionUser | null> {
+/**
+ * Returns the full session user (with role/plan), or null. Memoised per
+ * request so a layout + page calling it only hit the database once.
+ */
+export const getSessionUser = cache(loadSessionUser);
+
+async function loadSessionUser(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(COOKIE_NAME)?.value;
   if (!token) return null;
