@@ -1,12 +1,10 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
-import { buttonClass } from "@/components/ui";
-import { getSessionUser } from "@/lib/auth";
-import { MobileMenu } from "./MobileMenu";
+import { NavAuth } from "./NavAuth";
 
-export async function SiteNav() {
-  const user = await getSessionUser();
-  const dashboardHref = user?.role === "ADMIN" ? "/admin" : "/dashboard";
+// No session lookup here: that would make every marketing page render per
+// request. NavAuth fills in the logged-in state on the client instead.
+export function SiteNav() {
   return (
     <header className="sticky top-0 z-50 h-20 glass backdrop-blur-md border-b border-black/5">
       <div className="max-w-[1200px] mx-auto h-full px-4 md:px-12 flex items-center justify-between">
@@ -22,26 +20,7 @@ export async function SiteNav() {
             Pricing
           </Link>
         </nav>
-        <div className="flex items-center gap-3">
-          {user ? (
-            <Link href={dashboardHref} className={buttonClass("primary", "md", "max-sm:hidden")}>
-              Dashboard
-            </Link>
-          ) : (
-            <>
-              <Link
-                href="/login"
-                className="hidden sm:inline-flex text-sm font-semibold text-muted hover:text-primary transition-colors"
-              >
-                Log in
-              </Link>
-              <Link href="/register" className={buttonClass("primary", "md", "max-sm:hidden")}>
-                Create an account
-              </Link>
-            </>
-          )}
-          <MobileMenu authed={Boolean(user)} dashboardHref={dashboardHref} />
-        </div>
+        <NavAuth />
       </div>
     </header>
   );

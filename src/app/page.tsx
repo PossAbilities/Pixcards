@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { Notice } from "@/components/Notice";
+import { Suspense } from "react";
 import Link from "next/link";
+import { DeletedNotice } from "@/components/marketing/DeletedNotice";
 import { SiteNav } from "@/components/marketing/SiteNav";
 import { SiteFooter } from "@/components/marketing/SiteFooter";
 import { Reveal } from "@/components/marketing/Reveal";
@@ -13,24 +14,17 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-export default async function LandingPage({
-  searchParams,
-}: {
-  searchParams?: Promise<{ deleted?: string }>;
-}) {
-  const deleted = (await searchParams)?.deleted === "1";
+// Prerendered and served from cache; refreshed daily (keeps the footer year current).
+export const revalidate = 86400;
+
+export default function LandingPage() {
   return (
     <>
       <SiteNav />
       <main id="main" className="flex-1">
-        {deleted && (
-          <div className="mx-auto max-w-[1200px] px-4 pt-6 md:px-12">
-            <Notice>
-              Your account and its data have been deleted. Thanks for using
-              Pixcards.
-            </Notice>
-          </div>
-        )}
+        <Suspense fallback={null}>
+          <DeletedNotice />
+        </Suspense>
         {/* Hero */}
         <section className="relative hero-gradient overflow-hidden">
           <div className="absolute -top-10 -right-10 w-72 h-72 bg-primary/20 rounded-full blur-3xl" />
