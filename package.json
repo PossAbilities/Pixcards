@@ -30,7 +30,7 @@
     "jszip": "^3.10.1",
     "material-symbols": "^0.40.2",
     "next": "16.4.5",
-    "node-forge": "^1.4.3",
+    "node-forge": "^1.4.4",
     "opentype.js": "^2.0.0",
     "passkit-generator": "^3.5.7",
     "pdf-lib": "^1.17.1",
