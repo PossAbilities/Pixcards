@@ -288,18 +288,26 @@ export async function renderTemplateSidePng(
       }
       // The logo (Avenir Black) is tracked tighter to match the brand mark.
       const letterSpacing = font === "avenirblk" ? size * -0.035 : undefined;
-      const layer = await textOverlay({
-        text: content,
-        markup,
-        x: tx,
-        y: ty,
-        fontSize: size,
-        color,
-        align: el.align ?? "left",
-        bold,
-        font,
-        letterSpacing,
-      });
+      const draw = (fs: number) =>
+        textOverlay({
+          text: content,
+          markup,
+          x: tx,
+          y: ty,
+          fontSize: fs,
+          color,
+          align: el.align ?? "left",
+          bold,
+          font,
+          letterSpacing: letterSpacing === undefined ? undefined : fs * -0.035,
+        });
+      let layer = await draw(size);
+      // Shrink a line that overflows its box (long names/titles) so it never
+      // runs under the QR or off the card.
+      if (layer) {
+        const lw = (await sharp(layer.input).metadata()).width ?? 0;
+        if (lw > w) layer = await draw(Math.max(8, Math.floor((size * w) / lw)));
+      }
       if (layer) layers.push(layer);
     } else if (el.kind === "image") {
       const buf = dataUrlToBuffer(el.src);

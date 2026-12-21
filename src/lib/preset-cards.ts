@@ -419,18 +419,19 @@ export async function cardAColourBarSpec(): Promise<CardTemplateSpec> {
     front: {
       bg: `url("${front}")`,
       elements: [
-        wordmarkEl({ x: 0.063, y: 0.13, w: 0.7, size: 46, possColor: B_MAGENTA, abilColor: B_PURPLE, align: "left" }),
-        { id: eid(), kind: "text", x: 0.064, y: 0.225, w: 0.6, h: 0.05, text: "Live The Life You Choose", color: B_PURPLE, fontSize: 20, fontWeight: 700, align: "left" },
+        // Sizes match Jordan Robb's printed card (order #YWODVZE1), the house standard.
+        wordmarkEl({ x: 0.061, y: 0.0915, w: 0.7, size: 70, possColor: B_MAGENTA, abilColor: B_PURPLE, align: "left" }),
+        { id: eid(), kind: "text", x: 0.064, y: 0.244, w: 0.6, h: 0.05, text: "Live The Life You Choose", color: B_PURPLE, fontSize: 24, fontWeight: 700, align: "left" },
       ],
     },
     back: {
       bg: `url("${back}")`,
       elements: [
-        { id: eid(), kind: "text", x: 0.063, y: 0.3, w: 0.62, h: 0.12, text: "{{name}}", color: "#ffffff", fontSize: 48, fontWeight: 800, align: "left" },
-        { id: eid(), kind: "text", x: 0.064, y: 0.44, w: 0.62, h: 0.07, text: "{{title}}", color: B_TEAL, fontSize: 24, fontWeight: 700, align: "left" },
-        { id: eid(), kind: "text", x: 0.16, y: 0.79, w: 0.5, h: 0.06, text: "Tap to connect", color: "#ffffff", fontSize: 24, fontWeight: 800, align: "left" },
-        { id: eid(), kind: "text", x: 0.16, y: 0.86, w: 0.5, h: 0.05, text: "possabilities.org.uk", color: "#d9c3e6", fontSize: 17, fontWeight: 500, align: "left" },
-        wordmarkEl({ x: 0.52, y: 0.88, w: 0.42, size: 26, possColor: B_TEAL, abilColor: "#ffffff", align: "right" }),
+        { id: eid(), kind: "text", x: 0.065, y: 0.25, w: 0.62, h: 0.12, text: "{{name}}", color: "#ffffff", fontSize: 67, fontWeight: 800, align: "left" },
+        { id: eid(), kind: "text", x: 0.066, y: 0.412, w: 0.62, h: 0.07, text: "{{title}}", color: B_TEAL, fontSize: 35, fontWeight: 700, align: "left" },
+        { id: eid(), kind: "text", x: 0.16, y: 0.765, w: 0.5, h: 0.06, text: "Tap to connect", color: "#ffffff", fontSize: 32, fontWeight: 800, align: "left" },
+        { id: eid(), kind: "text", x: 0.16, y: 0.844, w: 0.5, h: 0.063, text: "possabilities.org.uk", color: "#d9c3e6", fontSize: 29, fontWeight: 500, align: "left" },
+        wordmarkEl({ x: 0.52, y: 0.88, w: 0.42, size: 41, possColor: B_TEAL, abilColor: "#ffffff", align: "right" }),
         { id: eid(), kind: "qr", x: 0.734, y: 0.264, w: 0.178, h: 0.283 },
       ],
     },

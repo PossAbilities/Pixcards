@@ -69,7 +69,7 @@ export const DESIGN_META: Record<string, { name: string; blurb: string }> = {
 };
 
 /** Bump when the preset artwork changes, to bust cached preview thumbnails. */
-export const PRESET_PREVIEW_VERSION = "avenir2";
+export const PRESET_PREVIEW_VERSION = "avenir3";
 
 /** The design options offered to a given email domain (registration picker +
  *  the admin domain console). Order is the order shown. */
