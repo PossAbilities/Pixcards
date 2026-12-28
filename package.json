@@ -32,7 +32,7 @@
     "next": "16.4.5",
     "node-forge": "^1.4.4",
     "opentype.js": "^2.0.0",
-    "passkit-generator": "^3.5.7",
+    "passkit-generator": "^3.7.2",
     "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
