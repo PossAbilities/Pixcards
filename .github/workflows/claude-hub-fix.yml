@@ -114,19 +114,31 @@ jobs:
           git config user.name "ryans-cloud-hub[bot]"
           git config user.email "hub@ryanscloud.uk"
           git add -A
-          # This run can't change workflow files (GitHub refuses the whole
-          # push), and they decide which checks run, so they're left for Ryan
-          # to review. Everything else ships. The hub tells him what was left.
-          wf=$(git diff --cached --no-renames --name-only -- .github/workflows)
-          if [ -n "$wf" ]; then
-            git diff --cached -- .github/workflows | head -n 200
-            for f in $wf; do echo "[hub-skipped-workflow] $f"; done
-            git reset -q -- .github/workflows
-            git checkout -q -- .github/workflows
-            git clean -fdq -- .github/workflows
-            if [ -z "$(git status --porcelain)" ]; then
-              echo "Claude produced no changes."; exit 0
+          # Some files are never sent by this run; they're left for Ryan to
+          # review, and the hub tells him. .github decides which checks run
+          # and who reviews (and GitHub refuses workflow pushes from here).
+          # The rest can run on the server with full control of it once
+          # merged: deploy scripts, Docker and web server settings.
+          hold=(':(top,icase).github')
+          for p in 'deploy/**' '*.sh' '*.service' '*.timer' 'Dockerfile*' '*.Dockerfile' \
+            '*compose*.yml' '*compose*.yaml' 'Caddyfile*' '*.caddy' '*.conf' '*.conf.template'; do
+            hold+=(":(top,icase,glob)**/$p")
+          done
+          git diff --cached --no-renames -- "${hold[@]}" | head -n 400
+          git diff --cached --no-renames --name-only -z -- "${hold[@]}" > "$RUNNER_TEMP/held"
+          while IFS= read -r -d '' f; do
+            echo "[hub-skipped-workflow] $f"
+            if git cat-file -e "HEAD:$f" 2>/dev/null; then
+              git --literal-pathspecs checkout -q HEAD -- "$f"
+            else
+              git --literal-pathspecs rm -q -f -- "$f"
             fi
+          done < "$RUNNER_TEMP/held"
+          if ! git diff --cached --quiet -- "${hold[@]}"; then
+            echo "Couldn't leave out the server files, so nothing was sent."; exit 1
+          fi
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Claude produced no changes."; exit 0
           fi
           git commit -m "$TITLE"
           git push -u origin "$BRANCH"
